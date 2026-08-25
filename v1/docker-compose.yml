@@ -1,0 +1,91 @@
+x-collector-env: &collector-env
+  CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-127.0.0.1}
+  CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
+  CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+  CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-altcoin}
+  BINANCE_FUTURES_BASE_URL: ${BINANCE_FUTURES_BASE_URL:-https://fapi.binance.com}
+  BINANCE_FUTURES_DELAY_MS: ${BINANCE_FUTURES_DELAY_MS:-300}
+  BINANCE_SPOT_BASE_URL: ${BINANCE_SPOT_BASE_URL:-https://data-api.binance.vision}
+  BINANCE_SPOT_DELAY_MS: ${BINANCE_SPOT_DELAY_MS:-250}
+  BINANCE_SPOT_WORKERS: ${BINANCE_SPOT_WORKERS:-2}
+
+x-collector: &collector
+  image: tread-futures-collector:latest
+  restart: unless-stopped
+  environment: *collector-env
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  futures-fast:
+    <<: *collector
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          python -m altcoin_scanner.futures_backfill --klines --intervals 15m,1h --forward --max-pages-per-symbol 1
+          now=$$(date +%s)
+          offset=$$((now % 900))
+          if [ "$$offset" -lt 10 ]; then delay=$$((10 - offset)); else delay=$$((910 - offset)); fi
+          sleep "$$delay"
+        done
+
+  futures-slow:
+    <<: *collector
+    command:
+      - sh
+      - -c
+      - |
+        last_repair_day=
+        while true; do
+          python -m altcoin_scanner.futures_backfill --klines --funding --open-interest --intervals 4h,1d --periods 1h,4h,1d --forward --max-pages-per-symbol 1
+          today=$$(date -u +%F)
+          if [ "$$today" != "$$last_repair_day" ]; then
+            if python -m altcoin_scanner.futures_backfill --repair-oi-gaps --periods 1h,4h,1d --repair-lookback-days 29; then
+              last_repair_day="$$today"
+            fi
+          fi
+          now=$$(date +%s)
+          offset=$$((now % 3600))
+          if [ "$$offset" -lt 30 ]; then delay=$$((30 - offset)); else delay=$$((3630 - offset)); fi
+          sleep "$$delay"
+        done
+
+  spot-binance-fast:
+    <<: *collector
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          python -m altcoin_scanner.spot_backfill --intervals 15m,1h --forward --max-pages-per-symbol 1
+          now=$$(date +%s)
+          offset=$$((now % 900))
+          if [ "$$offset" -lt 30 ]; then delay=$$((30 - offset)); else delay=$$((930 - offset)); fi
+          sleep "$$delay"
+        done
+
+  spot-binance-slow:
+    <<: *collector
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          python -m altcoin_scanner.spot_backfill --intervals 4h,1d --forward --max-pages-per-symbol 1
+          now=$$(date +%s)
+          offset=$$((now % 3600))
+          if [ "$$offset" -lt 30 ]; then delay=$$((30 - offset)); else delay=$$((3630 - offset)); fi
+          sleep "$$delay"
+        done
+
+  spot-binance-backfill:
+    <<: *collector
+    restart: on-failure
+    profiles: [backfill]
+    command: [python, -m, altcoin_scanner.spot_backfill, --intervals, "15m,1h,4h,1d", --max-pages-per-symbol, "0"]

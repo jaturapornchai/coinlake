@@ -1,0 +1,21 @@
+# Secrets and machine-local configuration
+**/.env
+**/.env.*
+!**/.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local agent and deployment notes
+/AGENTS.md
+/.codex/
+
+# Runtime and build artifacts
+**/logs/
+**/node_modules/
+**/.next/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+*.pyc

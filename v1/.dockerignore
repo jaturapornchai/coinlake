@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!altcoin_scanner/
+!altcoin_scanner/*.py
+altcoin_scanner/__pycache__/
+altcoin_scanner/*.pyc
